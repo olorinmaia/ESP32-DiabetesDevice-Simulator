@@ -315,6 +315,9 @@ void tick() {
   bool connected = conn != BLE_HS_CONN_HANDLE_NONE;
   bool wantG7 = m != AdvertMode::Off;
   bool wantPod = !podData.empty() && (!connected || !paired);
+#ifdef SIM_NO_POD
+  wantPod = false;  // G7 only: the pod is never advertised, so no app can find it
+#endif
   if (wantG7 && wantPod) (monoMs() / 1500) % 2 ? wantG7 = false : wantPod = false;
 
   static std::string current;
