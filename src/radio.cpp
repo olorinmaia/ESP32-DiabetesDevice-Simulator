@@ -35,6 +35,24 @@ static const char* podO5DataUUID = "1a7e2443-e3ed-4464-8b7e-751e03d0dc5f";  // O
 
 static Sensor* sensor;
 static NimBLEServer* server;
+
+#ifdef SIM_NO_POD
+// A G7-only board: each sensor gets its own Bluetooth address, made from its serial number. An app
+// that knows a sensor by its address (AAPS does) then sees a new sensor after `new`, as with a real
+// G7. The same sensor keeps its address after a restart. Not on a board with the pod: a paired pod
+// must keep the address its phone knows.
+static NimBLEAddress sensorAddress;
+
+static NimBLEAddress addressFor(uint64_t serial) {
+  // splitmix64, so that two serial numbers next to each other give unlike addresses
+  uint64_t x = serial + 0x9E3779B97F4A7C15ULL;
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+  x ^= x >> 31;
+  // A static random address: the two top bits are 1
+  return NimBLEAddress((x & 0x3FFFFFFFFFFFULL) | 0xC00000000000ULL, BLE_ADDR_RANDOM);
+}
+#endif
 static NimBLECharacteristic* chars[4];
 
 static std::mutex mu;
@@ -197,7 +215,14 @@ void begin(Sensor* s) {
   // reconnect. "Just works": no passkey, no MITM protection.
   NimBLEDevice::setSecurityAuth(true, false, true);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+#ifdef SIM_NO_POD
+  sensorAddress = addressFor(sensor->serial());
+  ble_hs_id_set_rnd(sensorAddress.getNative());
+  logf("Bluetooth address %s (random, from the sensor's serial number: a new sensor has a new address)",
+       sensorAddress.toString().c_str());
+#else
   logf("Bluetooth address %s (the pod and the G7 are one device)", NimBLEDevice::getAddress().toString().c_str());
+#endif
 
   server = NimBLEDevice::createServer();
   server->setCallbacks(new ServerCallbacks());
@@ -258,6 +283,9 @@ static bool advertise(const std::string& data, const std::string& scanRsp, uint3
   a.setMinInterval(interval);
   a.setMaxInterval(interval);
   a.setTxPower(9);
+#ifdef SIM_NO_POD
+  a.setAddress(sensorAddress);
+#endif
   a.setData((const uint8_t*)data.data(), data.size());
   if (!adv->setInstanceData(inst, a)) return false;
   NimBLEExtAdvertisement r;
