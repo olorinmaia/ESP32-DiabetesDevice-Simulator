@@ -106,7 +106,15 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     logf("%s connected", addr.c_str());
     // A real G7 refuses the link of a display that has already collected the
     // reading. This link is the pod's too, so it is always taken.
+#ifdef SIM_NO_POD
+    // A G7-only board refuses it too: the link is for a display that still waits for the reading.
+    if (sensor->linkOpened(addr, m) == LinkAnswer::FailedToEstablish) {
+      s->disconnect(desc->conn_handle);
+      return;
+    }
+#else
     sensor->linkOpened(addr, m);
+#endif
     auto l = std::make_shared<Link>(desc->conn_handle, addr, m);
     {
       std::lock_guard<std::mutex> g(mu);
@@ -345,6 +353,8 @@ void tick() {
   bool wantPod = !podData.empty() && (!connected || !paired);
 #ifdef SIM_NO_POD
   wantPod = false;  // G7 only: the pod is never advertised, so no app can find it
+  // One display at a time, as a real G7: it calls for the next display after it has hung up
+  if (connected) wantG7 = false;
 #endif
   if (wantG7 && wantPod) (monoMs() / 1500) % 2 ? wantG7 = false : wantPod = false;
 

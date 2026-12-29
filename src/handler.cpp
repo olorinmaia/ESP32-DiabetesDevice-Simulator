@@ -289,6 +289,10 @@ bool Handler::challenge(const Bytes& msg, bool fresh) {
     return false;
   }
   logf("%s: authenticated as display type %u", addr(), displayType);
+#ifdef SIM_NO_POD
+  // The address of a display can change. Its type tells that it has the reading already.
+  if (!sensor->admitDisplay(link->addr, displayType)) return false;
+#endif
   return true;
 }
 
@@ -402,14 +406,32 @@ bool Handler::finalize() {
 // A real G7 hangs up a few seconds after the phone stops asking. This link is
 // the pod's too, so the session stays open until the link ends or the phone
 // opens a new handshake; the radio drops the link at the next reading.
+//
+// A G7-only board (SIM_NO_POD) has no pod on the link, so it hangs up as a real
+// G7 does. The next display (a watch beside the phone) then gets the link in
+// the same window.
 void Handler::session() {
+#ifdef SIM_NO_POD
+  const int64_t quietBeforeHangUp = 4 * SEC;
+  int64_t lastAsk = monoMs();
+#endif
   for (;;) {
     Bytes msg;
     if (waitControl(1 * SEC, msg)) {
       if (!msg.empty()) handleControl(msg);
+#ifdef SIM_NO_POD
+      lastAsk = monoMs();
+#endif
       continue;
     }
     if (!link->connected || !authQ.empty()) return;
+#ifdef SIM_NO_POD
+    if (link->served && monoMs() - lastAsk >= quietBeforeHangUp) {
+      logf("%s: has the reading and asks no more: hanging up, as a G7 does", addr());
+      link->close();
+      lastAsk = monoMs();  // the loop ends when the link is gone; if it stays, hang up again later
+    }
+#endif
   }
 }
 
